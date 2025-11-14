@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Meet Auto-Join</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="container">
+    <h1>Meet Auto-Join</h1>
+    
+    <div class="section">
+      <div class="toggle-container">
+        <label class="toggle-label">
+          <span>Enable Auto-Join</span>
+          <input type="checkbox" id="enableToggle" class="toggle-input">
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+      <div class="status" id="status"></div>
+    </div>
+
+    <div class="section">
+      <h2>Meeting IDs Whitelist</h2>
+      <div class="input-container">
+        <input 
+          type="text" 
+          id="meetingIdInput" 
+          placeholder="Enter meeting ID (e.g., abc-defg-hij)"
+          class="input-field"
+        >
+        <button id="addButton" class="btn btn-primary">Add</button>
+      </div>
+      
+      <div class="meeting-list-container">
+        <div id="meetingList" class="meeting-list"></div>
+        <button id="clearAllButton" class="btn btn-secondary" style="display: none;">Clear All</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
+
