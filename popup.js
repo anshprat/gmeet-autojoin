@@ -1,5 +1,6 @@
 // DOM elements
 const enableToggle = document.getElementById('enableToggle');
+const countdownInput = document.getElementById('countdownInput');
 const meetingIdInput = document.getElementById('meetingIdInput');
 const addButton = document.getElementById('addButton');
 const meetingList = document.getElementById('meetingList');
@@ -8,10 +9,19 @@ const status = document.getElementById('status');
 
 // Load saved settings
 async function loadSettings() {
-  const result = await chrome.storage.sync.get(['enabled', 'meetingIds']);
+  const result = await chrome.storage.sync.get(['enabled', 'meetingIds', 'countdownSeconds']);
   enableToggle.checked = result.enabled !== false; // Default to true
+  countdownInput.value = result.countdownSeconds !== undefined ? result.countdownSeconds : 10; // Default to 10 seconds
   updateStatus();
   displayMeetingIds(result.meetingIds || []);
+}
+
+// Save countdown timer setting
+async function saveCountdownTimer(seconds) {
+  const countdown = Math.max(0, Math.min(60, parseInt(seconds) || 10)); // Clamp between 0-60
+  await chrome.storage.sync.set({ countdownSeconds: countdown });
+  countdownInput.value = countdown;
+  showMessage('Countdown timer saved', 'success');
 }
 
 // Save enabled state
@@ -136,6 +146,14 @@ meetingIdInput.addEventListener('keypress', (e) => {
 });
 
 clearAllButton.addEventListener('click', clearAllMeetingIds);
+
+countdownInput.addEventListener('change', (e) => {
+  saveCountdownTimer(e.target.value);
+});
+
+countdownInput.addEventListener('blur', (e) => {
+  saveCountdownTimer(e.target.value);
+});
 
 // Initialize
 loadSettings();

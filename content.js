@@ -2,6 +2,9 @@
 
 let joinAttempted = false;
 let retryCount = 0;
+let countdownOverlay = null;
+let countdownInterval = null;
+let countdownCancelled = false;
 const MAX_RETRIES = 10;
 const RETRY_DELAY = 1000; // 1 second
 
@@ -117,6 +120,240 @@ function findJoinButton() {
   return null;
 }
 
+// Create countdown overlay
+function createCountdownOverlay(seconds) {
+  // Remove existing overlay if any
+  if (countdownOverlay) {
+    countdownOverlay.remove();
+  }
+  
+  // Create overlay container
+  const overlay = document.createElement('div');
+  overlay.id = 'gmeet-autojoin-countdown';
+  overlay.style.cssText = `
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.7);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 999999;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  `;
+  
+  // Create countdown circle container
+  const circleContainer = document.createElement('div');
+  circleContainer.style.cssText = `
+    position: relative;
+    width: 200px;
+    min-height: 280px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  `;
+  
+  // Create SVG for the ring
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', '200');
+  svg.setAttribute('height', '200');
+  svg.style.cssText = 'position: absolute; transform: rotate(-90deg);';
+  
+  // Background circle (gray)
+  const bgCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  bgCircle.setAttribute('cx', '100');
+  bgCircle.setAttribute('cy', '100');
+  bgCircle.setAttribute('r', '90');
+  bgCircle.setAttribute('fill', 'none');
+  bgCircle.setAttribute('stroke', '#e0e0e0');
+  bgCircle.setAttribute('stroke-width', '8');
+  
+  // Progress circle (green)
+  const progressCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  progressCircle.setAttribute('cx', '100');
+  progressCircle.setAttribute('cy', '100');
+  progressCircle.setAttribute('r', '90');
+  progressCircle.setAttribute('fill', 'none');
+  progressCircle.setAttribute('stroke', '#4caf50');
+  progressCircle.setAttribute('stroke-width', '8');
+  progressCircle.setAttribute('stroke-linecap', 'round');
+  progressCircle.setAttribute('stroke-dasharray', '565.48'); // 2 * PI * 90
+  progressCircle.setAttribute('stroke-dashoffset', '565.48');
+  progressCircle.id = 'countdown-progress';
+  
+  svg.appendChild(bgCircle);
+  svg.appendChild(progressCircle);
+  
+  // Create text display
+  const textDisplay = document.createElement('div');
+  textDisplay.id = 'countdown-text';
+  textDisplay.style.cssText = `
+    position: relative;
+    font-size: 48px;
+    font-weight: 600;
+    color: white;
+    z-index: 1;
+    text-align: center;
+  `;
+  textDisplay.textContent = seconds;
+  
+  // Create label
+  const label = document.createElement('div');
+  label.style.cssText = `
+    position: relative;
+    font-size: 16px;
+    color: #b0b0b0;
+    margin-top: 8px;
+    z-index: 1;
+    text-align: center;
+  `;
+  label.textContent = 'Joining in...';
+  
+  // Create cancel button
+  const cancelButton = document.createElement('button');
+  cancelButton.id = 'countdown-cancel';
+  cancelButton.textContent = 'Cancel';
+  cancelButton.style.cssText = `
+    position: relative;
+    margin-top: 20px;
+    padding: 10px 24px;
+    background-color: #ea4335;
+    color: white;
+    border: none;
+    border-radius: 4px;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    z-index: 1;
+    transition: background-color 0.2s;
+  `;
+  cancelButton.addEventListener('mouseenter', () => {
+    cancelButton.style.backgroundColor = '#c5221f';
+  });
+  cancelButton.addEventListener('mouseleave', () => {
+    cancelButton.style.backgroundColor = '#ea4335';
+  });
+  
+  circleContainer.appendChild(svg);
+  circleContainer.appendChild(textDisplay);
+  circleContainer.appendChild(label);
+  circleContainer.appendChild(cancelButton);
+  overlay.appendChild(circleContainer);
+  
+  document.body.appendChild(overlay);
+  countdownOverlay = overlay;
+  
+  return { overlay, progressCircle, textDisplay, cancelButton };
+}
+
+// Remove countdown overlay
+function removeCountdownOverlay(resetCancelled = true) {
+  if (countdownInterval) {
+    clearInterval(countdownInterval);
+    countdownInterval = null;
+  }
+  if (countdownOverlay) {
+    countdownOverlay.remove();
+    countdownOverlay = null;
+  }
+  // Only reset cancelled flag if explicitly requested (e.g., when countdown finishes naturally)
+  // Don't reset it when user cancels
+  if (resetCancelled) {
+    countdownCancelled = false;
+  }
+}
+
+// Cancel countdown and prevent auto-join
+function cancelCountdown() {
+  countdownCancelled = true;
+  removeCountdownOverlay(false); // Don't reset cancelled flag
+  // Keep joinAttempted = true to prevent restarting the countdown
+  // User can still manually click join if they want
+  console.log('[Auto-Join] Countdown cancelled by user - auto-join disabled for this page');
+}
+
+// Start countdown and then join
+async function startCountdownAndJoin(joinButton, countdownSeconds) {
+  // Double-check if cancelled before starting
+  if (countdownCancelled) {
+    console.log('[Auto-Join] Countdown cancelled, not starting');
+    return;
+  }
+  
+  if (countdownSeconds <= 0) {
+    // No countdown, join immediately
+    clickJoinButton(joinButton);
+    return;
+  }
+  
+  // Reset cancelled flag only when starting a new countdown
+  countdownCancelled = false;
+  const { progressCircle, textDisplay, cancelButton } = createCountdownOverlay(countdownSeconds);
+  const circumference = 2 * Math.PI * 90; // radius is 90
+  let remaining = countdownSeconds;
+  
+  // Add cancel button click handler
+  cancelButton.addEventListener('click', () => {
+    cancelCountdown();
+  });
+  
+  // Update display immediately
+  textDisplay.textContent = remaining;
+  progressCircle.style.strokeDashoffset = circumference.toString();
+  
+  countdownInterval = setInterval(() => {
+    // Check if cancelled
+    if (countdownCancelled) {
+      clearInterval(countdownInterval);
+      countdownInterval = null;
+      return;
+    }
+    
+    remaining--;
+    
+    if (remaining <= 0) {
+      // Countdown finished
+      if (!countdownCancelled) {
+        removeCountdownOverlay(true); // Reset cancelled flag when countdown finishes naturally
+        clickJoinButton(joinButton);
+      }
+    } else {
+      // Update display
+      textDisplay.textContent = remaining;
+      const progress = (countdownSeconds - remaining) / countdownSeconds;
+      const offset = circumference - (progress * circumference);
+      progressCircle.style.strokeDashoffset = offset.toString();
+    }
+  }, 1000);
+}
+
+// Click join button helper
+function clickJoinButton(joinButton) {
+  // Scroll button into view if needed
+  joinButton.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  
+  // Small delay to ensure button is ready
+  setTimeout(() => {
+    try {
+      // Try click method
+      joinButton.click();
+      console.log('[Auto-Join] Join button clicked successfully');
+    } catch (error) {
+      console.error('[Auto-Join] Error clicking button:', error);
+      // Try alternative: dispatch mouse event
+      const clickEvent = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        view: window
+      });
+      joinButton.dispatchEvent(clickEvent);
+    }
+  }, 300);
+}
+
 // Attempt to click join button
 async function attemptJoin() {
   if (joinAttempted) {
@@ -138,30 +375,22 @@ async function attemptJoin() {
   const joinButton = findJoinButton();
   
   if (joinButton) {
-    console.log('[Auto-Join] Join button found, clicking...');
+    // If user has cancelled, don't start countdown again
+    if (countdownCancelled) {
+      console.log('[Auto-Join] Join button found but auto-join was cancelled by user');
+      return;
+    }
+    
+    console.log('[Auto-Join] Join button found, starting countdown...');
     joinAttempted = true;
     
-    // Scroll button into view if needed
-    joinButton.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // Get countdown timer setting
+    const result = await chrome.storage.sync.get(['countdownSeconds']);
+    const countdownSeconds = result.countdownSeconds !== undefined ? result.countdownSeconds : 10;
     
-    // Small delay to ensure button is ready
-    setTimeout(() => {
-      try {
-        // Try click method
-        joinButton.click();
-        console.log('[Auto-Join] Join button clicked successfully');
-      } catch (error) {
-        console.error('[Auto-Join] Error clicking button:', error);
-        // Try alternative: dispatch mouse event
-        const clickEvent = new MouseEvent('click', {
-          bubbles: true,
-          cancelable: true,
-          view: window
-        });
-        joinButton.dispatchEvent(clickEvent);
-      }
-    }, 300);
-  } else if (retryCount < MAX_RETRIES) {
+    // Start countdown and then join
+    startCountdownAndJoin(joinButton, countdownSeconds);
+  } else if (retryCount < MAX_RETRIES && !countdownCancelled) {
     retryCount++;
     console.log(`[Auto-Join] Join button not found, retrying... (${retryCount}/${MAX_RETRIES})`);
     setTimeout(attemptJoin, RETRY_DELAY);
@@ -175,6 +404,8 @@ function init() {
   // Reset state for new page load
   joinAttempted = false;
   retryCount = 0;
+  countdownCancelled = false;
+  removeCountdownOverlay(); // Clean up any existing overlay
   
   // Wait for page to be ready
   if (document.readyState === 'loading') {
@@ -187,7 +418,8 @@ function init() {
   
   // Also listen for dynamic content changes
   const observer = new MutationObserver(() => {
-    if (!joinAttempted && retryCount < MAX_RETRIES) {
+    // Don't retry if user has cancelled or if already attempted
+    if (!joinAttempted && !countdownCancelled && retryCount < MAX_RETRIES) {
       setTimeout(attemptJoin, 500);
     }
   });
