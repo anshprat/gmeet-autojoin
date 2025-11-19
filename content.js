@@ -36,17 +36,60 @@ async function isMeetingIdWhitelisted(meetingId) {
   return result.meetingIds.includes(meetingId.toLowerCase());
 }
 
+// Check if aria-label matches join button patterns
+function isJoinButtonAriaLabel(ariaLabel) {
+  if (!ariaLabel) return false;
+  
+  const label = ariaLabel.toLowerCase();
+  
+  // Match specific join button patterns
+  // "Join now", "Join meeting", "Join" (standalone or at start), etc.
+  // But NOT "joined" (past tense) or "People - 1 joined" type patterns
+  const joinPatterns = [
+    /^join\s+now/i,
+    /^join\s+meeting/i,
+    /^join$/i,
+    /^join\s/i,  // "Join " at the start
+    /\bjoin\s+now\b/i,
+    /\bjoin\s+meeting\b/i
+  ];
+  
+  // Exclude patterns that are NOT join buttons
+  const excludePatterns = [
+    /\bjoined\b/i,  // Past tense - not a join button
+    /people.*joined/i,  // "People - 1 joined" type patterns
+    /.*\d+\s+joined/i  // Any number followed by "joined"
+  ];
+  
+  // First check exclusions
+  for (const pattern of excludePatterns) {
+    if (pattern.test(label)) {
+      return false;
+    }
+  }
+  
+  // Then check if it matches join patterns
+  for (const pattern of joinPatterns) {
+    if (pattern.test(label)) {
+      return true;
+    }
+  }
+  
+  return false;
+}
+
 // Multiple methods to find join button
 function findJoinButton() {
-  // Method 1: Aria-label based (case-insensitive check in code)
-  const ariaSelectors = [
-    'button[aria-label*="Join"]',
-    'button[aria-label*="join"]',
-    'button[aria-label*="JOIN"]',
-    '*[role="button"][aria-label*="Join"]',
-    '*[role="button"][aria-label*="join"]',
-    '*[role="button"][aria-label*="JOIN"]'
-  ];
+  // Method 1: Aria-label based with specific patterns
+  const allButtons = document.querySelectorAll('button, *[role="button"]');
+  for (const button of allButtons) {
+    if (button.offsetParent === null || button.disabled) continue;
+    
+    const ariaLabel = button.getAttribute('aria-label') || '';
+    if (isJoinButtonAriaLabel(ariaLabel)) {
+      return button;
+    }
+  }
   
   // Method 2: Common class/ID patterns (Google Meet specific)
   const selectorPatterns = [
@@ -59,32 +102,35 @@ function findJoinButton() {
     'div[data-promo-animation-type] button'
   ];
   
-  // Method 3: XPath for text content (fallback)
-  const xpathSelectors = [
-    "//button[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'join')]",
-    "//div[@role='button' and contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'join')]"
-  ];
-  
-  // Try aria-label selectors first (most reliable)
-  for (const selector of ariaSelectors) {
-    const button = document.querySelector(selector);
-    if (button && button.offsetParent !== null && !button.disabled) {
-      return button;
-    }
-  }
-  
   // Try common selector patterns
   for (const selector of selectorPatterns) {
     const button = document.querySelector(selector);
     if (button && button.offsetParent !== null && !button.disabled) {
-      // Verify it's likely a join button by checking text content
-      const text = button.textContent || button.innerText || '';
+      // Verify it's likely a join button by checking text content and aria-label
+      const text = (button.textContent || button.innerText || '').toLowerCase();
       const ariaLabel = button.getAttribute('aria-label') || '';
-      if (text.toLowerCase().includes('join') || ariaLabel.toLowerCase().includes('join')) {
+      
+      // Check if it's a join button (not "joined" or other false positives)
+      if (isJoinButtonAriaLabel(ariaLabel)) {
+        return button;
+      }
+      
+      // Also check text content for join patterns
+      if (text.match(/^join\s+now|^join\s+meeting|^join$/i) && 
+          !text.includes('joined') && 
+          !text.includes('leave')) {
         return button;
       }
     }
   }
+  
+  // Method 3: XPath for text content (fallback)
+  const xpathSelectors = [
+    "//button[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'join now')]",
+    "//button[contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'join meeting')]",
+    "//div[@role='button' and contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'join now')]",
+    "//div[@role='button' and contains(translate(text(), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), 'join meeting')]"
+  ];
   
   // Try XPath selectors
   for (const xpath of xpathSelectors) {
@@ -101,19 +147,23 @@ function findJoinButton() {
     }
   }
   
-  // Method 4: Search all buttons for join text
-  const allButtons = document.querySelectorAll('button, div[role="button"]');
+  // Method 4: Search all buttons for join text (more specific)
   for (const button of allButtons) {
     if (button.offsetParent === null || button.disabled) continue;
     
-    const text = (button.textContent || button.innerText || '').toLowerCase();
-    const ariaLabel = (button.getAttribute('aria-label') || '').toLowerCase();
+    const text = (button.textContent || button.innerText || '').toLowerCase().trim();
+    const ariaLabel = button.getAttribute('aria-label') || '';
     
-    if (text.includes('join') || ariaLabel.includes('join')) {
-      // Make sure it's not a "leave" or other join-related button
-      if (!text.includes('leave') && !ariaLabel.includes('leave')) {
-        return button;
-      }
+    // Check for specific join patterns in text
+    if (text.match(/^join\s+now|^join\s+meeting|^join$/i) && 
+        !text.includes('joined') && 
+        !text.includes('leave')) {
+      return button;
+    }
+    
+    // Check aria-label with our specific function
+    if (isJoinButtonAriaLabel(ariaLabel)) {
+      return button;
     }
   }
   

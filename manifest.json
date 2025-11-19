@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Meet Auto-Join",
   "version": "1.0.0",
-  "description": "Automatically clicks the join button on Google Meet™ pre-join pages. Compatible with Google Meet™. Google Meet is a trademark of Google LLC.",
+  "description": "Automatically clicks the join button on Google Meet™ pre-join pages. Compatible with Google Meet™.",
   "permissions": [
     "storage"
   ],
